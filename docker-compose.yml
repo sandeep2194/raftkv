@@ -1,0 +1,27 @@
+# Three-node cluster. Each node listens on its own port so the addresses nodes advertise to each other
+# (and that redirects point at) are the same inside and outside the compose network.
+x-node: &node
+  build: .
+  restart: unless-stopped
+
+services:
+  node1:
+    <<: *node
+    command: serve -id 1 -advertise node1:8081 -data /data -peers 1=node1:8081,2=node2:8082,3=node3:8083
+    ports: ["8081:8081"]
+    volumes: ["node1:/data"]
+  node2:
+    <<: *node
+    command: serve -id 2 -advertise node2:8082 -data /data -peers 1=node1:8081,2=node2:8082,3=node3:8083
+    ports: ["8082:8082"]
+    volumes: ["node2:/data"]
+  node3:
+    <<: *node
+    command: serve -id 3 -advertise node3:8083 -data /data -peers 1=node1:8081,2=node2:8082,3=node3:8083
+    ports: ["8083:8083"]
+    volumes: ["node3:/data"]
+
+volumes:
+  node1:
+  node2:
+  node3:
