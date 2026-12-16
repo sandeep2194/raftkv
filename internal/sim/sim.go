@@ -37,6 +37,8 @@ type Config struct {
 	Crashes    bool // random crash and restart (storage survives)
 	Membership bool // random single-server adds and removes
 
+	MaxSkew int64 // each node's tick is 10ms plus a fixed random 0..MaxSkew ms: clocks that run at different speeds (default 2)
+
 	SnapshotEvery uint64 // log compaction threshold in entries (0 = never)
 	StaleReads    bool   // fault injection: serve reads from a random node's local state (a deliberate bug)
 }
@@ -59,6 +61,9 @@ func (c *Config) defaults() {
 	}
 	if c.MinDelay == 0 {
 		c.MinDelay = 1
+	}
+	if c.MaxSkew == 0 {
+		c.MaxSkew = 2
 	}
 	if c.MaxDelay == 0 {
 		c.MaxDelay = 25
@@ -211,7 +216,7 @@ func Run(cfg Config) Report {
 	s.nextID = uint64(cfg.Nodes) + 1
 	for _, id := range boot.IDs() {
 		b := boot.Clone()
-		s.nodes[id] = &simNode{id: id, storage: raft.NewMemStorage(), skew: int64(s.rng.IntN(3)), bootstrap: &b}
+		s.nodes[id] = &simNode{id: id, storage: raft.NewMemStorage(), skew: s.rng.Int64N(cfg.MaxSkew + 1), bootstrap: &b}
 		s.startNode(id)
 	}
 	for i := 0; i < cfg.Clients; i++ {

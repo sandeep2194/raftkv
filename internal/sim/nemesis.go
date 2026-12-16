@@ -127,7 +127,7 @@ func (s *Sim) changeMembership() {
 		delete(next.Voters, ids[s.rng.IntN(len(ids))])
 	}
 	if joined != 0 {
-		s.nodes[joined] = &simNode{id: joined, storage: raft.NewMemStorage(), skew: int64(s.rng.IntN(3))}
+		s.nodes[joined] = &simNode{id: joined, storage: raft.NewMemStorage(), skew: s.rng.Int64N(s.cfg.MaxSkew + 1)}
 		s.startNode(joined)
 	}
 	s.memberBusy = true

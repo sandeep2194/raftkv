@@ -95,6 +95,15 @@ func TestLinearizableChaos(t *testing.T) {
 	}
 }
 
+// TestLinearizableClockSkew gives every node a clock that runs at a different speed (up to 5x apart). Reads use
+// ReadIndex, which needs no clock agreement, so they must stay linearizable; a lease-based read would not.
+func TestLinearizableClockSkew(t *testing.T) {
+	t.Parallel()
+	scenario(t, 10, func(seed uint64) Config {
+		return Config{Seed: seed, Nodes: 3, MaxSkew: 40, Partitions: true, Crashes: true, DropRate: 0.03, SnapshotEvery: 20}
+	})
+}
+
 func TestLinearizableMembershipChanges(t *testing.T) {
 	t.Parallel()
 	scenario(t, 12, func(seed uint64) Config {
