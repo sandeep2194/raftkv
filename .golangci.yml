@@ -1,0 +1,47 @@
+# The shared golangci-lint config for every Go module of ours (decisions/2026-10-26-go-rules.md; runbooks/go-lint.md).
+# golangci-lint v2.15.0, run by scripts/go-lint. Repos copy this file as .golangci.yml (go-lint --check-copy keeps it
+# identical) and list in .golangci.new.yml the linters that fire too often on old code: those run on NEW code only.
+version: "2"
+run:
+  timeout: 10m
+  tests: true
+linters:
+  default: none
+  enable:
+    - errcheck        # rule 15
+    - govet           # vet defaults + shadow (rule 18) + nilness (rule 17)
+    - staticcheck     # bugs (SA) only, see settings
+    - ineffassign
+    - unused
+    - exhaustive      # rule 13
+    - bodyclose       # rule 23
+    - rowserrcheck    # rule 23
+    - sqlclosecheck   # rule 23
+    - nilerr          # rule 17
+    - contextcheck    # rule 24
+    - noctx           # rule 22
+    - errorlint       # rule 16
+    - musttag         # rule 11
+  settings:
+    govet:
+      enable: [shadow, nilness]   # on top of go vet's defaults (copylocks, lostcancel, httpresponse, …); loopclosure off: fixed in Go 1.22
+      disable: [loopclosure]
+    staticcheck:
+      checks: ["SA*"]
+    exhaustive:
+      default-signifies-exhaustive: true
+    errorlint:
+      errorf: true
+      asserts: true
+      comparison: true
+  exclusions:
+    generated: strict
+    presets: [std-error-handling, common-false-positives]
+    rules:
+      - path: _test\.go
+        linters: [errcheck, noctx, bodyclose, contextcheck, musttag, rowserrcheck, sqlclosecheck]
+      - path: _test\.go
+        text: "^shadow:"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
