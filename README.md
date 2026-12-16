@@ -334,6 +334,8 @@ gofmt -l .  &&  go vet ./...  &&  go test -race ./...
 golangci-lint run ./...        # v2, config in .golangci.yml
 ```
 
+`scripts/demo-test.sh` runs the compose demo end to end (leader killed, failover, rejoin).
+
 CI (GitHub Actions) runs formatting, vet, the race-detector test run, lint, and a 300-seed soak of the simulator.
 
 ## References
