@@ -13,6 +13,7 @@ type harness struct {
 	applied map[uint64][]Entry
 	reads   map[uint64][]ReadState
 	cut     map[uint64]bool // nodes whose traffic is dropped, both ways
+	after   func()          // called after every delivered message
 }
 
 func newHarness(t *testing.T, n int) *harness {
@@ -47,6 +48,9 @@ func (h *harness) flush() {
 				}
 				if err := h.nodes[m.To].Step(m); err != nil {
 					h.t.Fatalf("step on node %d: %v", m.To, err)
+				}
+				if h.after != nil {
+					h.after()
 				}
 			}
 		}
@@ -227,5 +231,83 @@ func TestCompactionAndSnapshotCatchUp(t *testing.T) {
 	}
 	if string(h.nodes[3].Snapshot().Data) != "state" {
 		t.Fatal("snapshot payload was not delivered")
+	}
+}
+
+// TestOldTermEntryIsNotCommittedByCounting is Figure 8 of the Raft paper. A new leader finds an entry from an
+// earlier term on its own log, replicates it to a majority, and must still not call it committed: a different
+// leader could overwrite it. Only an entry of the leader's own term (its no-op) commits it, and the older entry
+// with it. Replicating one entry per message makes the intermediate state observable.
+func TestOldTermEntryIsNotCommittedByCounting(t *testing.T) {
+	boot := Membership{Voters: map[uint64]string{1: "a", 2: "a", 3: "a"}}
+	config := Entry{Index: 1, Term: 1, Type: EntryConfig, Data: boot.encode()}
+	older := Entry{Index: 2, Term: 2, Type: EntryCommand, Data: []byte("from-term-2")}
+
+	h := &harness{t: t, nodes: map[uint64]*Node{}, applied: map[uint64][]Entry{}, reads: map[uint64][]ReadState{}, cut: map[uint64]bool{3: true}}
+	for id := uint64(1); id <= 3; id++ {
+		st := NewMemStorage()
+		log := []Entry{config}
+		if id == 1 {
+			log = append(log, older) // only node 1 has the term-2 entry
+		}
+		if err := st.SaveHardState(HardState{Term: 3}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Append(log); err != nil {
+			t.Fatal(err)
+		}
+		n, err := New(Options{ID: id, Storage: st, MaxEntriesPerMsg: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.nodes[id] = n
+	}
+	h.after = func() {
+		if c := h.nodes[1].Status().Commit; c == 2 {
+			t.Fatalf("an entry of term 2 was committed by a term-4 leader just because a majority stores it (commit=%d)", c)
+		}
+	}
+	h.tick(1, 25)
+	if st := h.nodes[1].Status(); st.State != Leader || st.Term != 4 {
+		t.Fatalf("node 1 should lead term 4: %+v", st)
+	}
+	h.tick(1, 5)
+	if c := h.nodes[1].Status().Commit; c != 3 {
+		t.Fatalf("the leader's own no-op should commit the older entry along with it: commit=%d", c)
+	}
+}
+
+// TestVoteSurvivesRestart: a server that voted in a term and then restarted must not vote again in that term,
+// or two candidates could both win it.
+func TestVoteSurvivesRestart(t *testing.T) {
+	st := NewMemStorage()
+	boot := Membership{Voters: map[uint64]string{1: "a", 2: "a", 3: "a"}}
+	n, err := New(Options{ID: 1, Storage: st, Bootstrap: &boot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(node *Node, from uint64) Message {
+		t.Helper()
+		if err := node.Step(Message{Type: MsgVote, From: from, To: 1, Term: 5, LastLogIndex: 1, LastLogTerm: 1}); err != nil {
+			t.Fatal(err)
+		}
+		rd := node.Ready()
+		if len(rd.Messages) != 1 || rd.Messages[0].Type != MsgVoteResp {
+			t.Fatalf("expected one vote response, got %+v", rd.Messages)
+		}
+		return rd.Messages[0]
+	}
+	if resp := ask(n, 2); resp.Reject {
+		t.Fatal("the first candidate of the term should get the vote")
+	}
+	restarted, err := New(Options{ID: 1, Storage: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := ask(restarted, 3); !resp.Reject {
+		t.Fatal("a second vote in the same term after a restart: the first vote was not persisted")
+	}
+	if resp := ask(restarted, 2); resp.Reject {
+		t.Fatal("repeating the vote for the same candidate is allowed")
 	}
 }
